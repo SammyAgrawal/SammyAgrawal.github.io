@@ -1,0 +1,20 @@
+---
+import BlogPost from '../../../layouts/BlogPost.astro';
+// The report body was generated from the Overleaf source by
+// scripts/latex-to-mdx.mjs. Importing an .mdx file gives you a component
+// (<Report />) plus its frontmatter. The `_report` folder starts with an
+// underscore, so Astro doesn't turn it into its own URL.
+import Report, { frontmatter } from './_report/report.mdx';
+---
+
+<BlogPost
+	title={frontmatter.title}
+	description="COMS4995 Geometric Data Analysis final project — persistent homology on unprojected neural activity."
+	pubDate={new Date('2024-05-10')}
+>
+	<p class="not-prose text-base opacity-70 -mt-6 mb-10">
+		{frontmatter.authors} · COMS4995: Geometric Data Analysis (Columbia) ·
+		<a href="/projects/trajectory-map/" class="underline underline-offset-4">View original PDF</a>
+	</p>
+	<Report />
+</BlogPost>

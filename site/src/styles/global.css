@@ -48,3 +48,9 @@ html {
 .prose iframe {
 	@apply my-16 mx-auto w-11/12 aspect-video rounded-xl;
 }
+
+/* LaTeX theorem-like environments (definition, theorem, lemma…) emitted by
+   scripts/latex-to-mdx.mjs as <div className="latex-env latex-definition">. */
+.prose .latex-env {
+	@apply my-8 px-6 py-1 rounded-r-lg border-l-4 border-primary bg-foreground/5 dark:border-primary-dark dark:bg-foreground-dark/5;
+}
