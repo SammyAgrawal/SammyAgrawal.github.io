@@ -9,7 +9,11 @@
  * Zero dependencies: uses a small built-in HTML parser (Node built-ins only).
  *
  * Usage:
- *   node scripts/notion-to-mdx.mjs <export.html> [options]
+ *   node scripts/notion-to-mdx.mjs <export.html> [more.html ...] [options]
+ *
+ *   Several inputs are merged into ONE post: a contents list, then a
+ *   "## Part N: <page title>" section per page (page headings shift down a level),
+ *   and links between the merged pages become #anchors. Pass --title for it.
  *
  * Options:
  *   --out=<path>          Output .mdx path (default: src/content/<collection>/<topic>/<slug>.mdx)
@@ -34,7 +38,9 @@ import path from 'node:path';
 
 // ─────────────────────────────────────────────────────────── args ──────────
 const argv = process.argv.slice(2);
-const input = argv.find((a) => !a.startsWith('--'));
+// One input → one post. Several inputs → one post with a "Part N" section per page.
+const inputs = argv.filter((a) => !a.startsWith('--'));
+const input = inputs[0];
 const flags = Object.fromEntries(
 	argv
 		.filter((a) => a.startsWith('--'))
@@ -223,13 +229,56 @@ function inlineNode(n) {
 		case 'code':
 			return '`' + decode(rawText(n)) + '`';
 		case 'a':
-			return `[${inline(n.children)}](${n.attrs.href || ''})`;
+			return `[${inline(n.children)}](${rewriteHref(n.attrs.href || '', n.attrs['data-notion-page-id'])})`;
 		case 'br':
 			return '  \n';
 		default:
 			return inline(n.children); // span (icons), mark, u, ...
 	}
 }
+
+// ─────────────────────────────────────────────── multi-page merging ───────
+// When several exports are merged into one post, links between them (Notion
+// URLs, relative .html links, link-to-page blocks) become in-page #anchors.
+// Keyed by the 32-hex Notion page id. Filled in by main().
+const pageAnchors = new Map();
+let headingShift = 0; // merged pages: page h2 → h3 so each part owns the h2
+
+const notionId = (s) => {
+	const m = String(s || '').replace(/-/g, '').match(/[0-9a-f]{32}/i);
+	return m ? m[0].toLowerCase() : null;
+};
+function rewriteHref(href, pageId) {
+	const id = notionId(pageId) || notionId(decodeURIComponent(href));
+	if (id && pageAnchors.has(id)) return '#' + pageAnchors.get(id);
+	return href;
+}
+
+// Notion "link to page" block: <figure class="link-to-page"><a href=…>Title</a>
+function linkToPage(node) {
+	const a = findFirst(node, (n) => n.tag === 'a');
+	if (!a) return '';
+	const text = inlineText(cleanText(a));
+	const href = rewriteHref(a.attrs.href || '', a.attrs['data-notion-page-id']);
+	// Relative .html links point into the export folder, which isn't published.
+	if (/\.html$/i.test(href) && !/^https?:/.test(href)) return `**${text}**`;
+	return `→ [${text}](${href})`;
+}
+
+// Notion web bookmark: <a class="bookmark source"> with title/description/href divs.
+function bookmark(a) {
+	const href = a.attrs.href || '';
+	const t = findFirst(a, (n) => hasClass(n, 'bookmark-title'));
+	const d = findFirst(a, (n) => hasClass(n, 'bookmark-description'));
+	const title = (t && cleanText(t)) || href;
+	const desc = d && cleanText(d);
+	return `🔖 [${inlineText(title)}](${href})${desc ? ` — *${inlineText(desc)}*` : ''}`;
+}
+
+// Elements that make a container "block content" rather than a run of inline text.
+const BLOCK_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'figure', 'div',
+	'details', 'blockquote', 'aside', 'hr', 'pre', 'table']);
+const isBlockEl = (n) => isEl(n) && BLOCK_TAGS.has(n.tag);
 
 function blockList(children) {
 	const parts = [];
@@ -254,11 +303,17 @@ function list(node, ordered) {
 			const pad = ' '.repeat(marker.length);
 			const inlineKids = [];
 			const subLists = [];
+			const blockKids = []; // e.g. figure.equation inside a bullet
 			for (const c of li.children) {
 				if (isEl(c) && (c.tag === 'ol' || c.tag === 'ul')) subLists.push(c);
+				else if (isBlockEl(c)) blockKids.push(c);
 				else inlineKids.push(c);
 			}
 			let out = marker + inline(inlineKids).trim();
+			for (const b of blockKids) {
+				const md = block(b).trim();
+				if (md) out += '\n\n' + md.split('\n').map((l) => (l ? pad + l : l)).join('\n') + '\n';
+			}
 			for (const sub of subLists) {
 				const subMd = list(sub, sub.tag === 'ol');
 				out += '\n' + subMd.split('\n').map((l) => (l ? pad + l : l)).join('\n');
@@ -297,7 +352,9 @@ function columns(node) {
 function callout(node) {
 	const emoji = node.attrs['data-notion-callout-icon'] || '';
 	const contentDiv = node.children.filter((c) => isEl(c) && c.tag === 'div').pop();
-	const body = contentDiv ? blockList(contentDiv.children) : blockList(node.children);
+	const kids = contentDiv ? contentDiv.children : node.children;
+	// Single-line callouts hold bare inline content (text + <strong> + math), not <p>s.
+	const body = kids.some(isBlockEl) ? blockList(kids) : inline(kids).trim();
 	return `<Callout${emoji ? ` emoji="${emoji}"` : ''}>\n\n${body}\n\n</Callout>`;
 }
 
@@ -383,8 +440,11 @@ function block(node) {
 	if (hasClass(node, 'column-list')) return columns(node);
 	if (hasClass(node, 'callout')) return callout(node);
 	if (hasClass(node, 'equation')) return equation(node);
+	if (hasClass(node, 'link-to-page')) return linkToPage(node);
+	if (hasClass(node, 'bookmark')) return bookmark(node);
 	if (tag === 'p') return inline(node.children).trim();
-	if (/^h[1-6]$/.test(tag)) return '#'.repeat(+tag[1]) + ' ' + inline(node.children).trim();
+	if (/^h[1-6]$/.test(tag))
+		return '#'.repeat(Math.min(6, +tag[1] + headingShift)) + ' ' + inline(node.children).trim();
 	if (tag === 'ul') return list(node, false);
 	if (tag === 'ol') return list(node, true);
 	if (tag === 'blockquote') return blockquote(node);
@@ -412,17 +472,29 @@ function today() {
 }
 
 // ────────────────────────────────────────────────────────────── main ───────
-const html = readFileSync(input, 'utf8');
-const root = parseHTML(html);
-mergeLists(root);
+// Parse every input up front (merged mode needs all page ids before rendering).
+const pages = inputs.map((file) => {
+	const root = parseHTML(readFileSync(file, 'utf8'));
+	mergeLists(root);
+	const titleEl = findFirst(root, (n) => hasClass(n, 'page-title'));
+	const bodyEl =
+		findFirst(root, (n) => hasClass(n, 'page-body')) ||
+		findFirst(root, (n) => n.tag === 'article') ||
+		root;
+	return {
+		file,
+		root,
+		bodyEl,
+		title: titleEl ? cleanText(titleEl) : path.basename(file, '.html'),
+		id: notionId(path.basename(file)),
+	};
+});
+const merged = pages.length > 1;
+const root = pages[0].root;
+const bodyEl = pages[0].bodyEl;
 
-const titleEl = findFirst(root, (n) => hasClass(n, 'page-title'));
-const title = String(flags.title || (titleEl ? cleanText(titleEl) : path.basename(input, '.html')));
-
-const bodyEl =
-	findFirst(root, (n) => hasClass(n, 'page-body')) ||
-	findFirst(root, (n) => n.tag === 'article') ||
-	root;
+// Merged posts need an explicit title; a single page keeps its own.
+const title = String(flags.title || (merged ? pages.map((p) => p.title).join(' & ') : pages[0].title));
 
 const firstPara = (bodyEl.children || []).find(
 	(c) => c.tag === 'p' && cleanText(c) && !isDateOnlyPara(c),
@@ -453,7 +525,6 @@ const upPrefix = srcIdx >= 0 ? '../'.repeat(outDir.length - 1 - srcIdx) : '../..
 
 // Image extraction target: src/assets/<slug>/, referenced relative to the .mdx
 imageCtx.enabled = !flags['no-images'];
-imageCtx.srcDir = path.dirname(path.resolve(input));
 imageCtx.outDir = flags.assets
 	? path.resolve(String(flags.assets))
 	: path.resolve('src/assets', slug);
@@ -461,7 +532,28 @@ imageCtx.relPrefix = `${upPrefix}assets/${path.basename(imageCtx.outDir)}/`;
 
 // Body — rendered before the frontmatter because it populates imageCtx.copied,
 // which supplies the default heroImage.
-let body = blockList(bodyEl.children).replace(/\n{3,}/g, '\n\n').trim();
+let body;
+if (!merged) {
+	imageCtx.srcDir = path.dirname(path.resolve(input));
+	body = blockList(bodyEl.children);
+} else {
+	// "## Part N: <page title>" per page. The anchor mirrors Astro's heading-id
+	// slugger (github-slugger) so cross-page links land on the right heading.
+	const ghSlug = (t) => t.toLowerCase().trim().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s/g, '-');
+	pages.forEach((p, i) => {
+		p.heading = `Part ${i + 1}: ${p.title}`;
+		p.anchor = ghSlug(p.heading);
+		if (p.id) pageAnchors.set(p.id, p.anchor);
+	});
+	headingShift = 1;
+	const toc = pages.map((p) => `${pages.indexOf(p) + 1}. [${inlineText(p.title)}](#${p.anchor})`).join('\n');
+	const parts = pages.map((p) => {
+		imageCtx.srcDir = path.dirname(path.resolve(p.file));
+		return `## ${inlineText(p.heading)}\n\n${blockList(p.bodyEl.children)}`;
+	});
+	body = [`**Contents**\n\n${toc}`, ...parts].join('\n\n---\n\n');
+}
+body = body.replace(/\n{3,}/g, '\n\n').trim();
 
 // pubDate: --date wins, else the <time datetime> Notion writes into the header.
 const timeEl = findFirst(root, (n) => n.tag === 'time' && n.attrs.datetime);

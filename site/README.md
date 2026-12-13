@@ -95,6 +95,19 @@ node scripts/notion-to-mdx.mjs "path/to/Notion Export.html" \
 
 Add `--stdout` to preview the MDX without writing a file.
 
+**Merging several Notion pages into one post:** pass more than one `.html` file. The
+pages become "Part 1/2/3" sections (in argument order) under a contents list, and links
+between them turn into in-page jumps. Give the combined post a `--title`:
+
+```sh
+node scripts/notion-to-mdx.mjs "notion-exports/vi-a/Private & Shared/Variational Inference 76dee385726140c0a2fe629e7f96c168.html" \
+  "notion-exports/vi-a/Private & Shared/Variational Inference/Evidence Lower Bound cc223f4a890845aa860cbe20d43ca1cf.html" \
+  "notion-exports/vi-b/Private & Shared/Autoencoders 7cc7dd401b2144998a6d9f6480028057.html" \
+  --title="Variational Inference and Generative Modeling" --topic=machine-learning \
+  --tags=variational-inference,generative-models,deep-learning \
+  --hero=../../../assets/engineering-stockphoto.jpg --description="…"
+```
+
 | Option           | Default                                    | Notes                                             |
 | :--------------- | :----------------------------------------- | :------------------------------------------------ |
 | `--out=`         | `src/content/<collection>/<topic>/<slug>.mdx` | Explicit output path                           |

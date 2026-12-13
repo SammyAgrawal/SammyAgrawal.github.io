@@ -1,0 +1,243 @@
+---
+title: 'Variational Inference and Generative Modeling'
+description: 'From Bayesian posteriors to the evidence lower bound to VAEs: how variational inference underpins modern generative models.'
+pubDate: '2026-12-12'
+topic: 'machine-learning'
+tags: ['variational-inference', 'generative-models', 'deep-learning']
+heroImage: '../../../assets/engineering-stockphoto.jpg'
+---
+import { Toggle, Callout } from '../../../components/notion';
+
+**Contents**
+
+1. [Variational Inference](#part-1-variational-inference)
+2. [Evidence Lower Bound](#part-2-evidence-lower-bound)
+3. [Autoencoders](#part-3-autoencoders)
+
+---
+
+## Part 1: Variational Inference
+
+<Callout emoji="🪙">
+
+Family of methods to calculate the intractable integrals in **Bayes Rule** to get valid posterior distribution
+
+</Callout>
+
+$$
+P(H=h|E) = \dfrac{P(E|H=h) \cdot P(H)}{\int_{x}P(E|X=x)\cdot P(x) \, dx}
+$$
+
+V[ariational Inference](https://towardsdatascience.com/bayesian-inference-problem-mcmc-and-variational-inference-25a8aa9bce29) is a technique to estimate a complex distribution from a parameterized family of functions ($\mu, \sigma$ for family of Gaussians).
+
+Best is usually defined wrt some optimization criterion like Kullback-Leibler Divergence
+
+🔖 [http://www.cs.columbia.edu/~blei/talks/Blei\_VI\_tutorial.pdf](http://www.cs.columbia.edu/~blei/talks/Blei_VI_tutorial.pdf)
+
+🔖 [Bayesian inference problem, MCMC and variational inference](https://towardsdatascience.com/bayesian-inference-problem-mcmc-and-variational-inference-25a8aa9bce29) — *Overview of the Bayesian inference problem in statistics.*
+
+→ [Evidence Lower Bound](#part-2-evidence-lower-bound)
+
+### Markov Chain Monte Carlo (MCMC)
+
+### Gibbs Sampling
+
+---
+
+## Part 2: Evidence Lower Bound
+
+<Callout emoji="⚓">
+
+The Evidence Lower Bound provides motivation for KL divergence + helps probabilistically interpret models that make use of Variational Inference (VAEs, Diffusion models) and Expectation Maximization
+
+</Callout>
+
+Setting is latent variable models, where we have a set of observable features/queries $X$ and a set of assumed latents variables $Z$ that are somehow influential or relevant for $X$. We further parameterize the the joint distribution such that we want to determine $p(X, Z; \theta)$
+
+- **Variational Inference** is the task of computing the posterior $p(Z|X;\theta)$ for known parameters
+- **Expectation Maximization** is application of maximum likelihood estimation to unknown $\theta$
+
+<Toggle summary={"Motivation : when might latent variables come up?"}>
+
+- If the query output is some $f(x,y,z)$ but only know $x$; then $y$ and $z$ are latent variables. This can occur in all sorts of systems of partial observability
+
+Generative story:
+
+1. latent representation sampled from prior $p(z)$
+2. Data $x$ sampled from conditional likelihood $p(x | z)$s
+
+</Toggle>
+
+As the name suggests, ELBO is a lower bound on the evidence, another name for the log likelihood (Bayes Rule, likelihood is $p(x|\theta)$ used to compute $p(\theta|x)$
+
+$$
+\mathcal L(\theta) = \log p(x|\theta)=\log \int_zp(x|z_i, \theta)p(z_i|\theta) \,dz = \mathbb E_z[p(X;\theta)]
+$$
+
+High likelihood of observed data is “evidence” of well-chosen parameterized model $p_\theta(X)$
+
+Assuming a known prior on $z, q(z)$ we can derive the following **lower bound** on the evidence
+
+$$
+ELBO:=\mathbb E_{z\sim q(z)}\log \dfrac{p(x,Z|\theta)}{q(z)}= \mathbb E_{z\sim q(z)}\log p_\theta(x|Z)
+$$
+
+We can also assume a known *conditional* prior $q(z|x)$ yielding an ELBO defined as $\mathbb E_{z\sim q(z|x)}\log \dfrac{p(x,Z|\theta)}{q(z|x)}$, which is what [Wikipedia](https://en.wikipedia.org/wiki/Evidence_lower_bound) says ELBO is. This seems more common
+
+#### Why ELBO is a lower bound
+
+$$
+\mathcal L(\theta)=\log \mathbb E_z[p_\theta(x|z)] \geq \mathbb E_z \log p_\theta(x|z)
+$$
+
+The log of the expectation is greater than the expectation of the log because log is a concave function. This is a version of [Jensen’s Inequality](https://en.wikipedia.org/wiki/Jensen%27s_inequality). Let $\phi$ be any concave function (such as log)
+
+- Recall concavity means $\phi(tx_1+(1-t)x_2) \geq t\phi(x_1)+(1-t)\phi(x_2), t\in(0,1)$
+- Generalize to $\phi(\sum\alpha_i x_i) \geq \sum \alpha_i \phi(x_i)$ for weights alpha that sum to one
+  - Nudge nudge, weights that sum to one being probabilities
+- $\phi \left(\sum p(z) x_i \right) \geq \sum p(z_i) \phi(x_i)$
+  - $\phi(\mathbb E_z[x]) \geq \mathbb E_z[\phi(x)]$
+- Reverse all inequalities for convex function.
+
+### Why KL Divergence
+
+The **KL Divergence** between $p(Z|X;\theta)$ and $q(Z)$ can be shown to directly equal the gap between the evidence and the evidence lower bound!
+
+$$
+KL\, \left[ \,\, q(Z)\,\, || \,\,p(Z|X;\theta)  \,\, \right] :=\mathbb E_{z\sim q} [\log \dfrac{q(Z)}{p(Z|X;\theta)}]
+$$
+
+$$
+=\mathbb E_z [\log \dfrac{p(X)}{p(X|Z)}]=\mathbb E_z [\log p(X)] - \mathbb E_z [p(X|Z)]
+$$
+
+$$
+=\log p(X;\theta) - ELBO
+$$
+
+Or, taking the conditional version, we have
+
+$$
+KL[ \, q(Z|X)\,\, || \,\,p(Z|X;\theta)  \,\, ] = \mathbb E [\log \dfrac{q(Z|X) \cdot p(X)}{p_\theta(X, Z)}]
+$$
+
+$$
+=\mathbb E_z [\log p(X)] - \log \dfrac{p(x,Z|\theta)}{q(z|x)}=\text{evidence} - \text{ELBO}
+$$
+
+Either way, minimizing the KL divergence is simultaneously tightening our lower bound; our estimation is approaching the actual!
+
+> According to ChatGPT, the conditional version is used more commonly in practice because allows modeling impact of data on latents.
+
+### Use in Generative Deep Learning:
+
+This is the underlying motivation for the loss functions in models inspired by variational inference
+
+- For [VAEs](#part-3-autoencoders), we can express the encoder as $p(z|x)$, which learns the function $q_x(z)=\mathcal N(\mu_\theta, \sigma_\theta)$. Thus, to minimize the Jensen gap, minimize $KL(\mathcal E(x), q(z)=\mathcal N(0, 1))$
+- In Diffusion models, our latent variable z can be see as the noise after the forward diffusion process $p(x_T) \sim q(Z) \rightarrow \mathcal N(0, 1)$. In this case, we deterministically know the conditional distribution $q(x_{1:T}|x_0)$ rather than have a trusted prior $q(x_{1:T})$ so we use conditional variational inference.
+
+  $$
+  \mathbb E_z\ln \dfrac{p(x,Z|\theta)}{q(z|x)} = \mathbb E_{x_T\sim q}\ln \dfrac{p_\theta(x_{0:T})}{q(x_{1:T}|x_0)} = \mathbb E_q \ln p(x_T) + \sum_{t\geq 1} \log\dfrac{p_\theta(x_{t-1}|x_t)}{q(x_t|x_{t-1})}
+  $$
+
+  - Evidence:
+  - Likelihood : $KL [\,\,q(x_{1:T}|x_0)\, || \, \,p_\theta(x_{1:T}|x_0) \,\, ]$
+
+$$
+\mathcal L(\theta)= \sum_{t=1}^T \log p(x_{t-1}|x_t) + KL [\,\,N(0, 1)\, || \, \,N(\sqrt{\bar \alpha} x_0, (1-\bar \alpha) \textbf I \,\, ]
+$$
+
+- $p(x_0|x_T)=p(x|z)$ (decoder)
+
+---
+
+## Part 3: Autoencoders
+
+Variational Autoencoders (VAE) is a powerful generative model that is used to learn the latent representation of the data. It is a type of neural network that learns the probability distribution of the data in an unsupervised manner.
+
+[Notes from EAEE 4000 Midterm Presentation](https://docs.google.com/document/d/1Aev4pFVnKYssab6zP5I6wD3VJJt-_hFPWfXI5YYK4Sw/edit#heading=h.giritrix9e4q)
+
+[Presentation Itself](https://docs.google.com/presentation/d/19xx1t8VGQ7EExFAeBZbGIVidDP_yTyTe/edit#slide=id.p1)
+
+Github [Repo](https://github.com/EyringMLClimateGroup/behrens22james_SPCAM_VED) with lots of (climate) examples
+
+**Notation:** Wish to learn representations/ generate samples of our data, $\{\vec{x}_1, \vec{x}_2, ..., \vec{x}_m \} \sim X \in \mathbb{R}^n$.
+
+Map each vector to lower dimensional representation: $\vec{x} \in \mathbb{R}^n \rightarrow \vec{z} \in \mathbb{R}^d$
+
+### High Level Discussion of VAEs
+
+Generative story: latent representation sampled from prior $p(z)$. Data $x$ sampled from conditional likelihood $p(x | z)$.
+
+- p(z) is standard gaussian $\sim N(0, I)$ and $p(x|z) \sim N(f(z), cI)$ where NN approximates $f \text{ and } c$.
+
+In Bayesian Language:
+
+- Encoder is learning $p(z|X=x)$ given prior $p(z)$ and a sample from $X$ (the data input to encoder). Thus in a sense the encoder is being trained to approximate $\dfrac{p(x|z)}{p(x)}$ .
+- The Decoder is learning $\arg\max_{x} p(x|Z=z)$ from sampling and thus approximating $\dfrac{p(z|x)}{p(z)}$.
+
+<Callout emoji="❗">
+
+Reconstruction loss approximates MLE estimate of decoder posterior. Maximize $\mathcal{L}(\theta|x) = p(x|\theta)$ by enforcing weights that makes the seen data likely.
+
+</Callout>
+
+- Latent variable models- models where some variables (latent variables) responsible for result of interest (query) that are not variables of evidence (observables). So if the query output is some f(x,y,z) but only know x; y and z are latent variables.
+  - Need to get integrated out to evaluate wanted probability. For example, lets say three clusters apparent in data. Can make which cluster a latent variable and make latent variable model equal to sum of conditional distribution p(x | z) \* p(z). over all z corresponding to which cluster we are in.
+
+#### VAEs vs GANS
+
+Within stochastic generative model world, GANs have been most explored.
+
+- But GANs do not explicitly learn training distribution, depend on auxiliary variables. VAEs explicitly learn the training set distribution and allow stochastic synthesis.
+
+**Good Latent Spaces are gold**
+
+If properly use VAEs and regularize latent space, then can tightly control synthesis. For example, if specifically want extreme events, can sample from tails of distribution. *You can do a lot if you know a full probability distribution*.
+
+### Technical Details
+
+Regular Auto-encoder - squeezes down into information bottleneck, then reconstructs. Encoding is a form of data compression. The lower-dimensional representation is called the latent space. For good performance, latent space *has* to capture essential features of input. Think about PCA and directions of maximum variance. Encoder ~ non-linear PCA.  
+Reconstruction $\neq$ discriminability. Unless….
+
+![](../../../assets/variational-inference-and-generative-modeling/Autoencoders-Untitled.png)
+
+Each dimension of latent $z$ is some function of initial $m$ dimensional input.
+
+VAE differs from traditional autoencoders by adding a probabilistic layer to the encoder. The probabilistic layer learns the probability distribution of the latent space. This aids in the **generation of new data** which auto encoders struggle with. This allows the model to generate new data points by sampling from the learned distribution. Here is how:
+
+#### Deeper Math Motivations
+
+→ [Variational Inference](#part-1-variational-inference)
+
+#### Conditioning the Latent Space
+
+Things we want from a good latent space:
+
+For it to be a sensical and valid probability distribution we can sample from
+
+<Callout emoji="🎲">
+
+Continuity - points close in the latent space/ in distribution should decode to similar generations  
+Completeness - for any given distribution, all generations should be meaningful
+
+</Callout>
+
+![](../../../assets/variational-inference-and-generative-modeling/Autoencoders-Untitled-1.png)
+
+<Toggle summary={"KL Divergence"}>
+
+Enforce latent space being as close to standard Gaussian as possible
+
+- Covariance identity prevents punctual distributions with tiny variance (like Dirac delta). why does that That means distribution spreads out over latent space and similar objects decoded similarly? “smoothness”
+- Mean centered at zero ensures distributions are not super far away. If they were, the in-between space would be meaningless so enforces complete. Also, means distributions for different inputs more overlapping
+
+![](../../../assets/variational-inference-and-generative-modeling/Autoencoders-Screenshot_2023-06-28_at_1.56.42_PM.png)
+
+</Toggle>
+
+> “that continuity and completeness obtained with regularisation **tend to create a “gradient” over the information encoded in the latent space**. For example, a point of the latent space that would be halfway between the means of two encoded distributions coming from different training data should be decoded in something that is somewhere between the data that gave the first distribution and the data that gave the second distribution as it may be sampled by the autoencoder in both cases. ” - Joseph Rocco
+
+The loss function of VAE is composed of two parts: the reconstruction loss, which measures the difference between the input and the reconstructed output, and the Kullback-Leibler (KL) divergence, which measures the difference between the learned probability distribution and the prior distribution. The KL divergence acts as a regularizer, ensuring that the learned distribution is not too far from the prior distribution.
+
+VAE has been used in various applications, such as image generation, text generation, and recommender systems. It has also been used in combination with other models, such as Generative Adversarial Networks (GANs), to improve the quality of generated data.
