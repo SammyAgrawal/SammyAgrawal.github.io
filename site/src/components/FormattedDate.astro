@@ -4,6 +4,9 @@ interface Props {
 }
 
 const { date } = Astro.props;
+// Frontmatter dates like '2024-12-13' are parsed as midnight UTC. Formatting in
+// UTC shows that exact day everywhere, instead of shifting it back a day on
+// machines west of UTC (e.g. your Mac in US time) while GitHub's build shows the real date.
 ---
 
 <time datetime={date.toISOString()}>
@@ -12,6 +15,7 @@ const { date } = Astro.props;
 			year: 'numeric',
 			month: 'short',
 			day: 'numeric',
+			timeZone: 'UTC',
 		})
 	}
 </time>

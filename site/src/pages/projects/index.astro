@@ -34,7 +34,7 @@ const projects = (await getCollection('projects')).sort(
 								description={p.data.description}
 								pubDate={p.data.pubDate}
 								heroImage={p.data.heroImage}
-								tags={p.data.tags}
+								tags={p.data.tags.map((t) => t.id)}
 								external={p.data.linkType === 'external'}
 							/>
 						</li>
